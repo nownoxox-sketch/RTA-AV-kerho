@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Sompion AV RTA</title>
+  <style>
+    body {
+      margin: 0;
+      background-color: #001133; /* tumma sininen */
+      color: #222; /* tumma teksti */
+      font-family: Arial, sans-serif;
+      text-align: center;
+    }
+    #title {
+      font-size: 28px;
+      font-weight: bold;
+      margin: 10px;
+    }
+    #canvas {
+      display: block;
+      margin: 0 auto;
+      background-color: #001133; /* sama tumma tausta */
+    }
+  </style>
+</head>
+<body>
+  <div id="title">Sompion AV</div>
+  <canvas id="canvas" width="1000" height="500"></canvas>
+
+  <script>
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const WIDTH = canvas.width;
+    const HEIGHT = canvas.height;
+
+    async function init() {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const source = audioCtx.createMediaStreamSource(stream);
+      const analyser = audioCtx.createAnalyser();
+
+      analyser.fftSize = 32768; // iso FFT, tarkempi taajuuserottelu
+      const bufferLength = analyser.frequencyBinCount;
+      const dataArray = new Uint8Array(bufferLength);
+
+      source.connect(analyser);
+
+      function drawAxes() {
+        ctx.strokeStyle = "#444";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+
+        // dB asteikko (Y-akseli, -100...0 dB)
+        for (let dB = -100; dB <= 0; dB += 20) {
+          const y = HEIGHT - ((dB + 100) / 100) * HEIGHT;
+          ctx.moveTo(0, y);
+          ctx.lineTo(WIDTH, y);
+          ctx.fillStyle = "#888";
+          ctx.fillText(dB + " dB", 5, y - 2);
+        }
+
+        // Hz asteikko (X-akseli, logaritminen)
+        const freqs = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+        freqs.forEach(f => {
+          const x = Math.log10(f / 20) / Math.log10(20000 / 20) * WIDTH;
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, HEIGHT);
+          ctx.fillText(f + " Hz", x + 2, HEIGHT - 5);
+        });
+
+        ctx.stroke();
+      }
+
+      function draw() {
+        requestAnimationFrame(draw);
+        analyser.getByteFrequencyData(dataArray);
+
+        ctx.fillStyle = "#001133"; // tausta
+        ctx.fillRect(0, 0, WIDTH, HEIGHT);
+
+        drawAxes();
+
+        // Piirretään spektri
+        ctx.beginPath();
+        ctx.strokeStyle = "lime";
+        ctx.lineWidth = 2;
+
+        for (let i = 0; i < bufferLength; i++) {
+          const freq = i * audioCtx.sampleRate / analyser.fftSize;
+          if (freq < 20 || freq > 20000) continue; // vain kuuloalue
+
+          const dB = 20 * Math.log10(dataArray[i] / 255);
+          const x = Math.log10(freq / 20) / Math.log10(20000 / 20) * WIDTH;
+          const y = HEIGHT - ((dB + 100) / 100) * HEIGHT;
+
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      draw();
+    }
+
+    init().catch(err => console.error(err));
+  </script>
+</body>
+</html>
